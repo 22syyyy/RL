@@ -1,0 +1,52 @@
+# 
+
+# diff all
+
+# version
+# Betaflight / STM32F7X2 (S7X2) 4.5.3 Mar 27 2026 / 08:35:15 (0e533ba76) MSP API: 1.46
+# config rev: edb8a26
+
+# start the command batch
+batch start
+
+# reset configuration to default settings
+defaults nosave
+
+board_name HAKRCF722V2
+manufacturer_id HARC
+mcu_id 0035003b3433511939343435
+signature 
+
+# feature
+feature RANGEFINDER
+feature TELEMETRY
+feature LED_STRIP
+
+# master
+set acc_calibration = -2,70,2,1
+
+profile 0
+
+profile 1
+
+profile 2
+
+profile 3
+
+# restore original profile selection
+profile 0
+
+rateprofile 0
+
+rateprofile 1
+
+rateprofile 2
+
+rateprofile 3
+
+# restore original rateprofile selection
+rateprofile 0
+
+# save configuration
+save
+# 

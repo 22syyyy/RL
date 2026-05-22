@@ -4,7 +4,7 @@ import pickle
 import shutil
 
 from envs.scenario1_env import HoverEnv
-from rsl_rl.runners import OnPolicyRunner
+from utils.on_policy_runner import OnPolicyRunner
 
 import genesis as gs
 from datetime import datetime

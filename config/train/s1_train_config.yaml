@@ -37,6 +37,7 @@ runner:
   run_name:  
   runner_class_name: runner_class_name 
   save_interval: 100 
+  plot_interval: 50
 
 runner_class_name: OnPolicyRunner 
 seed: 1 

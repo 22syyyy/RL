@@ -1,0 +1,68 @@
+# 
+
+# diff all
+
+# version
+# Betaflight / STM32F7X2 (S7X2) 4.5.3 Mar 27 2026 / 08:35:15 (0e533ba76) MSP API: 1.46
+# config rev: edb8a26
+
+# start the command batch
+batch start
+
+# reset configuration to default settings
+defaults nosave
+
+board_name HAKRCF722V2
+manufacturer_id HARC
+mcu_id 0035003b3433511939343435
+signature 
+
+# feature
+feature RANGEFINDER
+feature TELEMETRY
+feature LED_STRIP
+
+# master
+set acc_calibration = -2,70,2,1
+
+profile 0
+
+profile 1
+
+profile 2
+
+profile 3
+
+# restore original profile selection
+profile 0
+
+rateprofile 0
+
+rateprofile 1
+
+rateprofile 2
+
+rateprofile 3
+
+# restore original rateprofile selection
+rateprofile 0
+
+# save configuration
+save
+# status
+MCU F722 Clock=216MHz, Vref=3.24V, Core temp=53degC
+Stack size: 2048, Stack address: 0x20010000
+Configuration: CONFIGURED, size: 3503, max available: 16384
+Devices detected: SPI:2, I2C:1
+Gyros detected: gyro 1, gyro 2 locked dma shared
+GYRO=ICM42688P, ACC=ICM42688P, BARO=DPS310
+BUILD KEY: f7424b44e42db4799ad505625e7de014 (4.5.3)
+System Uptime: 50 seconds, Current Time: 2026-05-14T07:56:55.920+00:00
+CPU:32%, cycle time: 124, GYRO rate: 8064, RX rate: 15, System rate: 9
+Voltage: 1 * 0.01V (0S battery - NOT PRESENT)
+I2C Errors: 0
+FLASH: JEDEC ID=0x00ef4018 16M
+GPS: NOT ENABLED
+Arming disable flags: RXLOSS CLI MSP
+
+# 

@@ -1,8 +1,12 @@
 import torch
 import math
+from pathlib import Path
+
 import genesis as gs
 from genesis.utils.geom import quat_to_xyz, inv_quat, transform_quat_by_quat, quat_to_R
 import utils.mixer as mixer
+
+DEFAULT_SUSPENDED_SYSTEM_URDF = str(Path(__file__).resolve().parents[1] / "assets" / "suspended_system" / "real_sus_exp.urdf")
 
 
 def gs_rand_float(lower, upper, shape, device):
@@ -79,6 +83,27 @@ class HoverEnv:
         else:
             self.target = None
 
+        self.disturbance_markers = []
+        self.disturbance_marker_count = int(self.env_cfg.get("disturbance_marker_count", 5))
+        self.disturbance_marker_spacing = float(self.env_cfg.get("disturbance_marker_spacing", 0.08))
+        self.disturbance_marker_hide_pos = torch.tensor([0.0, 0.0, -10.0], device=self.device, dtype=gs.tc_float)
+        if self.env_cfg.get("visualize_disturbance", False):
+            for marker_idx in range(self.disturbance_marker_count):
+                marker = self.scene.add_entity(
+                    morph=gs.morphs.Mesh(
+                        file="meshes/sphere.obj",
+                        scale=0.025 + 0.006 * marker_idx,
+                        fixed=False,
+                        collision=False,
+                    ),
+                    surface=gs.surfaces.Rough(
+                        diffuse_texture=gs.textures.ColorTexture(
+                            color=(1.0, 0.55, 0.05),
+                        ),
+                    ),
+                )
+                self.disturbance_markers.append(marker)
+
         if self.env_cfg["visualize_camera"]:
             self.cam = self.scene.add_camera(
                 res=(1920, 1080),
@@ -94,8 +119,9 @@ class HoverEnv:
         self.inv_base_init_quat = inv_quat(self.base_init_quat)
         self.default_dofs_pos = torch.zeros((self.num_envs, self.env_cfg['num_of_dofs']), device=self.device, dtype=gs.tc_float)
 
+        suspended_system_urdf = self.env_cfg.get("suspended_system_urdf", DEFAULT_SUSPENDED_SYSTEM_URDF)
         self.drone = self.scene.add_entity(
-            morph=gs.morphs.Drone(file="assets/suspended_system/real_sus_exp.urdf"),
+            morph=gs.morphs.Drone(file=suspended_system_urdf),
             surface=gs.surfaces.Rough(
                 diffuse_texture=gs.textures.ColorTexture(
                     color=(1.0, 0.2, 0.2),
@@ -158,6 +184,37 @@ class HoverEnv:
             (torch.norm(self.rel_pos, dim=1) < self.env_cfg["at_target_threshold"]).nonzero(as_tuple=False).flatten()
         )
         return at_target
+
+    def set_disturbance_visual(self, active, force):
+        if not self.disturbance_markers:
+            return
+
+        hide_pos = self.disturbance_marker_hide_pos.repeat(self.num_envs, 1)
+        if not active:
+            for marker in self.disturbance_markers:
+                marker.set_pos(hide_pos, zero_velocity=True, envs_idx=list(range(self.num_envs)))
+            return
+
+        if not torch.is_tensor(force):
+            force = torch.tensor(force, device=self.device, dtype=gs.tc_float)
+        force = force.to(device=self.device, dtype=gs.tc_float).reshape(-1, 3)
+        if force.shape[0] == 1 and self.num_envs > 1:
+            force = force.repeat(self.num_envs, 1)
+
+        force_norm = torch.norm(force, dim=1, keepdim=True)
+        valid_force = force_norm.squeeze(-1) > 1e-6
+        if not torch.any(valid_force):
+            for marker in self.disturbance_markers:
+                marker.set_pos(hide_pos, zero_velocity=True, envs_idx=list(range(self.num_envs)))
+            return
+
+        # Show where the push comes from: markers sit upstream of the payload.
+        direction = -force / torch.clamp(force_norm, min=1e-6)
+        payload_pos = self.payload_pos.clone()
+        for marker_idx, marker in enumerate(self.disturbance_markers, start=1):
+            marker_pos = payload_pos + direction * (self.disturbance_marker_spacing * marker_idx)
+            marker_pos[~valid_force] = self.disturbance_marker_hide_pos
+            marker.set_pos(marker_pos, zero_velocity=True, envs_idx=list(range(self.num_envs)))
 
     def step(self, actions):
         self.actions = torch.clip(actions, -self.env_cfg["clip_actions"], self.env_cfg["clip_actions"])
@@ -287,17 +344,27 @@ class HoverEnv:
         self.payload_lin_vel[envs_idx] = 0
 
         cable_joint_dofs = []
-        for i in range(1, int((len(self.default_dofs_pos[0])+1)/2)):
-            sphere_joint_name = f"segment_{i}_sphere_to_cylinder"
-            cylinder_joint_name = f"segment_{i-1}_cylinder_to_segment_{i}_sphere" if i > 1 else "center_of_mass_link_to_segment_1_sphere"
+        cable_joint_names = self.env_cfg.get("cable_joint_names")
+        if cable_joint_names is None:
+            for i in range(1, int((len(self.default_dofs_pos[0])+1)/2)):
+                sphere_joint_name = f"segment_{i}_sphere_to_cylinder"
+                cylinder_joint_name = f"segment_{i-1}_cylinder_to_segment_{i}_sphere" if i > 1 else "center_of_mass_link_to_segment_1_sphere"
 
-            cylinder_joint = self.drone.get_joint(name=cylinder_joint_name)
-            cable_joint_dofs.append(cylinder_joint.dofs_idx_local)
-            sphere_joint = self.drone.get_joint(name=sphere_joint_name)
-            cable_joint_dofs.append(sphere_joint.dofs_idx_local)
+                cylinder_joint = self.drone.get_joint(name=cylinder_joint_name)
+                cable_joint_dofs.append(cylinder_joint.dofs_idx_local)
+                sphere_joint = self.drone.get_joint(name=sphere_joint_name)
+                cable_joint_dofs.append(sphere_joint.dofs_idx_local)
 
-        end_joint = self.drone.get_joint(name="joint_end_sphere")
-        cable_joint_dofs.append(end_joint.dofs_idx_local)
+            end_joint = self.drone.get_joint(name="joint_end_sphere")
+            cable_joint_dofs.append(end_joint.dofs_idx_local)
+        else:
+            for joint_name in cable_joint_names:
+                try:
+                    joint = self.drone.get_joint(name=joint_name)
+                except Exception as exc:
+                    print(f"[WARN] Cable joint '{joint_name}' not found during reset; skipping it. ({exc})")
+                    continue
+                cable_joint_dofs.append(joint.dofs_idx_local)
 
         cable_joint_dofs_flat = []
         for dof_idx in cable_joint_dofs:
@@ -306,13 +373,14 @@ class HoverEnv:
             else:
                 cable_joint_dofs_flat.append(dof_idx)
 
-        cable_dofs_positions = torch.zeros((len(envs_idx), len(cable_joint_dofs_flat)), device=self.device, dtype=gs.tc_float)
+        if cable_joint_dofs_flat:
+            cable_dofs_positions = torch.zeros((len(envs_idx), len(cable_joint_dofs_flat)), device=self.device, dtype=gs.tc_float)
 
-        self.drone.set_dofs_position(
-            position=cable_dofs_positions,
-            dofs_idx_local=cable_joint_dofs_flat,
-            zero_velocity=True,
-            envs_idx=envs_idx)
+            self.drone.set_dofs_position(
+                position=cable_dofs_positions,
+                dofs_idx_local=cable_joint_dofs_flat,
+                zero_velocity=True,
+                envs_idx=envs_idx)
 
         # reset base
         self.base_pos[envs_idx] = self.base_init_pos
